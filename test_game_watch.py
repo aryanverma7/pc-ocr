@@ -83,3 +83,27 @@ def test_configured_region_is_used_as_is():
     region = {"left": 1, "top": 2, "width": 30, "height": 40}
     _, _, grabs = run_loop([{"watch": True}], config={**CONFIG, "game_region": region}, ticks=1)
     assert grabs == [(1, 2, 31, 42)]
+
+
+def test_gives_up_when_the_mac_mini_stops_answering():
+    import requests
+    from game_watch import MAX_FAILED_SENDS
+    w = GameWatch()
+    w.update(True)
+    stop = threading.Event()
+    calls = []
+
+    def post(*a, **k):
+        calls.append(1)
+        raise requests.exceptions.ConnectionError()
+
+    ticks = [0]
+
+    def sleep(_):
+        ticks[0] += 1
+        if ticks[0] >= MAX_FAILED_SENDS + 3:
+            stop.set()
+
+    watch_loop(CONFIG, w, stop, URL, grab=lambda bbox=None: Image.new("RGB", (100, 100)),
+               post=post, sleep=sleep, clock=lambda: 0.0)
+    assert len(calls) == MAX_FAILED_SENDS and not w.wanted

@@ -28,6 +28,9 @@ from PIL import ImageGrab
 DEFAULT_FPS = 1.0
 MAX_SEND_WIDTH = 1280
 IDLE_POLL_SECONDS = 1.0
+# Sends in a row that get no answer before giving up; the next heartbeat
+# that says game_watch switches it back on.
+MAX_FAILED_SENDS = 10
 
 
 class GameWatch:
@@ -107,9 +110,11 @@ def watch_loop(config: dict, watch: GameWatch, stop_event, url: str,
         fps = DEFAULT_FPS
     interval = 1.0 / fps
     region = None
+    failed = 0
     while not stop_event.is_set():
         if not watch.wanted:
             region = None
+            failed = 0
             sleep(IDLE_POLL_SECONDS)
             continue
         started = clock()
@@ -122,6 +127,11 @@ def watch_loop(config: dict, watch: GameWatch, stop_event, url: str,
             image = None  # Windows refused the screen (UAC prompt, lock screen); try the next tick
         if image is not None:
             answer = send_frame(config, frame_bytes(image), url, post)
+            failed = 0 if answer is not None else failed + 1
+            if failed >= MAX_FAILED_SENDS:
+                watch.update(False)
+                failed = 0
+                print("GTA watch: off - the Mac Mini isn't answering (on again with the next heartbeat).")
             if answer is not None:
                 event = answer.get("event")
                 if event and not answer.get("repeat"):
