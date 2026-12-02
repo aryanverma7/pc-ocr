@@ -212,6 +212,7 @@ import requests
 from PIL import ImageGrab
 
 from burst_timer import BurstTimer, NEW_ROUND_GAP_SECONDS
+from game_watch import GameWatch, watch_loop
 from region import load_config, is_calibrated, crop_to_region, region_bbox
 
 # How many screenshots a second a burst takes. Config-driven since fix
@@ -541,10 +542,17 @@ def reset_history(config: dict, buy_phase: "int | None" = None) -> None:
         print(f"Could not reach the backend to reset history: {e}")
 
 
+# Whether the Mac Mini wants GTA frames (game_watch.py). The heartbeat
+# answer is what switches it on, so it lives beside the heartbeat.
+GAME_WATCH = GameWatch()
+
+
 def send_heartbeat(config: dict) -> "int | None":
     """
     One liveness ping. Returns the status code, or None if the request
     itself failed, so the caller can report a change of state.
+
+    The answer's game_watch switches GTA screen watching on or off.
     """
     try:
         response = requests.post(
@@ -554,6 +562,13 @@ def send_heartbeat(config: dict) -> "int | None":
         )
     except requests.exceptions.RequestException:
         return None
+    if response.status_code == 200:
+        try:
+            wanted = response.json().get("game_watch")
+        except (ValueError, AttributeError):
+            wanted = None
+        if GAME_WATCH.update(wanted) is True:
+            print("Heartbeat: a GTA bet is open - watching the screen for WASTED / Failed / Passed.")
     return response.status_code
 
 
@@ -695,6 +710,14 @@ def main():
         target=heartbeat_loop,
         args=(config, heartbeat_stop),
         name="heartbeat",
+        daemon=True,
+    ).start()
+
+    # GTA screen watching: idle (no captures) until the Mac Mini asks for it.
+    threading.Thread(
+        target=watch_loop,
+        args=(config, GAME_WATCH, heartbeat_stop, endpoint(config, "game-frame")),
+        name="game-watch",
         daemon=True,
     ).start()
 

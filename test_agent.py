@@ -425,6 +425,20 @@ class TestHeartbeat:
         assert mock_post.call_args.kwargs["headers"]["X-Agent-Secret"] == "test-secret-123"
 
     @patch("agent.requests.post")
+    def test_the_answer_switches_gta_watching_on_and_off(self, mock_post):
+        agent.GAME_WATCH.update(False)
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"status": "ok", "game_watch": True})
+        agent.send_heartbeat(make_config())
+        assert agent.GAME_WATCH.wanted
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"status": "ok", "game_watch": False})
+        agent.send_heartbeat(make_config())
+        assert not agent.GAME_WATCH.wanted
+        # An older Mac Mini sends no game_watch at all: nothing changes.
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"status": "ok"})
+        agent.send_heartbeat(make_config())
+        assert not agent.GAME_WATCH.wanted
+
+    @patch("agent.requests.post")
     def test_a_network_failure_comes_back_as_none_rather_than_raising(self, mock_post):
         import requests
         mock_post.side_effect = requests.exceptions.ConnectionError("no route to host")
