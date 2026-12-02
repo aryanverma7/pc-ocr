@@ -1,8 +1,10 @@
 """
-GTA 6 screen watching for the Mac Mini's bets (stream-backend game_ocr.py).
+Screen watching for the Mac Mini's bets (stream-backend game_ocr.py): GTA 6 and
+Deadlock's VICTORY / DEFEAT.
 
 GTA 6 is on the PS5, shown on this PC full screen by Veyra from the capture
-card, so it can be screenshotted like Valorant. Unlike the buy-menu bursts
+card, so it can be screenshotted like Valorant; Deadlock runs on this PC
+itself. Unlike the buy-menu bursts
 there is no key to press: the Mac Mini says when to watch. Its heartbeat
 answer carries `game_watch: true` while a bet that settles from the screen
 is open (deaths, first try, wanted), and every frame's answer carries
@@ -121,7 +123,7 @@ def watch_loop(config: dict, watch: GameWatch, stop_event, url: str,
         try:
             if region is None:
                 region = region_for(config, grab)
-                print(f"GTA watch: on - reading the screen at {region} about {fps:g}x a second.")
+                print(f"Screen watch: on - reading the screen at {region} about {fps:g}x a second.")
             image = grab_frame(region, grab)
         except OSError:
             image = None  # Windows refused the screen (UAC prompt, lock screen); try the next tick
@@ -131,15 +133,15 @@ def watch_loop(config: dict, watch: GameWatch, stop_event, url: str,
             if failed >= MAX_FAILED_SENDS:
                 watch.update(False)
                 failed = 0
-                print("GTA watch: off - the Mac Mini isn't answering (on again with the next heartbeat).")
+                print("Screen watch: off - the Mac Mini isn't answering (on again with the next heartbeat).")
             if answer is not None:
                 event = answer.get("event")
                 if event and not answer.get("repeat"):
                     acted = answer.get("acted")
-                    print(f"GTA watch: saw {str(event).upper()}" + (" - bet updated" if acted else " (logged)"))
+                    print(f"Screen watch: saw {str(event).upper()}" + (" - bet updated" if acted else " (logged)"))
                 if answer.get("_status") in (401, 409, 404) or watch.update(answer.get("watch")) is False:
                     if answer.get("_status") == 401:
-                        print("GTA watch: 401 - agent_secret doesn't match the Mac Mini's ocr_agent_secret.")
+                        print("Screen watch: 401 - agent_secret doesn't match the Mac Mini's ocr_agent_secret.")
                     watch.update(False)
-                    print("GTA watch: off.")
+                    print("Screen watch: off.")
         sleep(max(0.0, interval - (clock() - started)))

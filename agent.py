@@ -542,7 +542,7 @@ def reset_history(config: dict, buy_phase: "int | None" = None) -> None:
         print(f"Could not reach the backend to reset history: {e}")
 
 
-# Whether the Mac Mini wants GTA frames (game_watch.py). The heartbeat
+# Whether the Mac Mini wants game frames (game_watch.py). The heartbeat
 # answer is what switches it on, so it lives beside the heartbeat.
 GAME_WATCH = GameWatch()
 
@@ -552,7 +552,7 @@ def send_heartbeat(config: dict) -> "int | None":
     One liveness ping. Returns the status code, or None if the request
     itself failed, so the caller can report a change of state.
 
-    The answer's game_watch switches GTA screen watching on or off.
+    The answer's game_watch switches screen watching on or off.
     """
     try:
         response = requests.post(
@@ -568,7 +568,7 @@ def send_heartbeat(config: dict) -> "int | None":
         except (ValueError, AttributeError):
             wanted = None
         if GAME_WATCH.update(wanted) is True:
-            print("Heartbeat: a GTA bet is open - watching the screen for WASTED / Failed / Passed.")
+            print("Heartbeat: a bet that settles from the screen is open - watching it (GTA banners, Deadlock VICTORY / DEFEAT).")
     return response.status_code
 
 
@@ -713,7 +713,7 @@ def main():
         daemon=True,
     ).start()
 
-    # GTA screen watching: idle (no captures) until the Mac Mini asks for it.
+    # Screen watching (GTA, Deadlock): idle (no captures) until the Mac Mini asks for it.
     threading.Thread(
         target=watch_loop,
         args=(config, GAME_WATCH, heartbeat_stop, endpoint(config, "game-frame")),
