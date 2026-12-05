@@ -546,7 +546,7 @@ def reset_history(config: dict, buy_phase: "int | None" = None) -> None:
 # answer is what switches it on, so it lives beside the heartbeat.
 GAME_WATCH = GameWatch()
 
-# The game the streamer is playing, from the heartbeat answer. B and Esc read
+# The game the streamer is playing, from the heartbeat answer. B reads
 # credits only in Valorant. None until the first answer; it, and a backend too
 # old to send one, both count as Valorant.
 GAME_NAMES = {"valorant": "Valorant", "deadlock": "Deadlock", "gta6": "GTA 6"}
@@ -590,10 +590,13 @@ def send_heartbeat(config: dict) -> "int | None":
     if response.status_code == 200:
         try:
             answer = response.json()
-            wanted, game = answer.get("game_watch"), answer.get("game")
-        except (ValueError, AttributeError):
-            wanted = game = None
-        set_game(game)
+        except ValueError:
+            answer = None
+        wanted = None
+        # Only a JSON object says anything; without "game" it is an older backend, so Valorant.
+        if isinstance(answer, dict):
+            wanted = answer.get("game_watch")
+            set_game(answer.get("game"))
         if GAME_WATCH.update(wanted) is True:
             print("Heartbeat: a bet that settles from the screen is open - watching it (GTA banners, Deadlock VICTORY / DEFEAT).")
     return response.status_code
@@ -714,8 +717,7 @@ def main():
         if esc_is_down:
             return
         esc_is_down = True
-        if not reads_credits():
-            return
+        # Not gated on the game: a burst started under Valorant must still end after a switch.
         # stop_capturing() reports whether a burst was actually running, so
         # an Esc pressed to open Valorant's own menu mid-round is silent
         # rather than claiming to have closed a buy menu that was not open.

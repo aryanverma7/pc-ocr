@@ -1,7 +1,15 @@
 from unittest.mock import patch, MagicMock
 from PIL import Image
+import pytest
 
 import agent
+
+
+@pytest.fixture(autouse=True)
+def _restore_current_game():
+    saved = agent.current_game
+    yield
+    agent.current_game = saved
 
 
 def make_config(**overrides):
@@ -460,6 +468,25 @@ class TestHeartbeat:
         assert agent.reads_credits()
         assert "Game: Valorant" in capsys.readouterr().out
 
+    @patch("agent.requests.post")
+    def test_only_a_json_object_without_game_means_valorant(self, mock_post):
+        import requests
+        agent.current_game = "deadlock"
+        bad_json = MagicMock(status_code=200)
+        bad_json.json.side_effect = ValueError("not json")
+        for answer in (bad_json, MagicMock(status_code=200, json=lambda: ["ok"]),
+                       MagicMock(status_code=200, json=lambda: "ok")):
+            mock_post.return_value = answer
+            agent.send_heartbeat(make_config())
+            assert agent.current_game == "deadlock"
+        mock_post.side_effect = requests.exceptions.ConnectionError("down")
+        agent.send_heartbeat(make_config())
+        assert agent.current_game == "deadlock"
+        mock_post.side_effect = None
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"status": "ok"})
+        agent.send_heartbeat(make_config())
+        assert agent.current_game == "valorant"
+
     def test_no_answer_yet_counts_as_valorant(self):
         agent.current_game = None
         assert agent.reads_credits()
@@ -596,7 +623,7 @@ class TestMainLoopFixes:
         # A leaked slot per failed grab would saturate at MAX_PENDING_CAPTURES and stop grabbing.
         assert len(calls) > agent.MAX_PENDING_CAPTURES
 
-    def test_b_and_esc_do_nothing_while_the_game_is_not_valorant(self):
+    def test_b_does_nothing_while_the_game_is_not_valorant_but_esc_still_stops(self):
         hooks = {}
         kb = MagicMock()
         kb.on_press_key.side_effect = lambda key, cb: hooks.setdefault(key, cb)
@@ -612,17 +639,17 @@ class TestMainLoopFixes:
                 raise KeyboardInterrupt
 
         agent.current_game = "deadlock"
-        try:
-            with patch("agent.load_config", return_value=make_config()), \
-                 patch("agent.is_calibrated", return_value=True), \
-                 patch("agent.keyboard", kb), \
-                 patch("agent.heartbeat_loop"), \
-                 patch("agent.watch_loop"), \
-                 patch("agent.reset_history") as reset, \
-                 patch("agent.try_grab", lambda region: grabs.append(1)), \
-                 patch("agent.time.sleep", sleep):
-                agent.main()
-        finally:
-            agent.current_game = None
+        with patch("agent.load_config", return_value=make_config()), \
+             patch("agent.is_calibrated", return_value=True), \
+             patch("agent.keyboard", kb), \
+             patch("agent.heartbeat_loop"), \
+             patch("agent.watch_loop"), \
+             patch("agent.reset_history") as reset, \
+             patch("agent.try_grab", lambda region: grabs.append(1)), \
+             patch.object(agent.BurstTimer, "stop_capturing", return_value=False) as stop, \
+             patch("agent.time.sleep", sleep):
+            agent.main()
         assert grabs == []
         reset.assert_not_called()
+        # Esc is not gated: a burst started under Valorant must still end after a switch.
+        stop.assert_called_once()
