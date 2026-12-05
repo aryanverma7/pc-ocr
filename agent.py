@@ -546,6 +546,31 @@ def reset_history(config: dict, buy_phase: "int | None" = None) -> None:
 # answer is what switches it on, so it lives beside the heartbeat.
 GAME_WATCH = GameWatch()
 
+# The game the streamer is playing, from the heartbeat answer. B and Esc read
+# credits only in Valorant. None until the first answer; it, and a backend too
+# old to send one, both count as Valorant.
+GAME_NAMES = {"valorant": "Valorant", "deadlock": "Deadlock", "gta6": "GTA 6"}
+current_game = None
+
+
+def reads_credits() -> bool:
+    return current_game in (None, "valorant")
+
+
+def set_game(game) -> None:
+    """Keeps the backend's game, printing one line when it changes."""
+    global current_game
+    if not isinstance(game, str) or not game:
+        game = "valorant"
+    if game == current_game:
+        return
+    current_game = game
+    name = GAME_NAMES.get(game, game)
+    if game == "valorant":
+        print(f"Game: {name} - B key reads credits.")
+    else:
+        print(f"Game: {name} - B key ignored, watching the screen for bets.")
+
 
 def send_heartbeat(config: dict) -> "int | None":
     """
@@ -564,9 +589,11 @@ def send_heartbeat(config: dict) -> "int | None":
         return None
     if response.status_code == 200:
         try:
-            wanted = response.json().get("game_watch")
+            answer = response.json()
+            wanted, game = answer.get("game_watch"), answer.get("game")
         except (ValueError, AttributeError):
-            wanted = None
+            wanted = game = None
+        set_game(game)
         if GAME_WATCH.update(wanted) is True:
             print("Heartbeat: a bet that settles from the screen is open - watching it (GTA banners, Deadlock VICTORY / DEFEAT).")
     return response.status_code
@@ -655,6 +682,8 @@ def main():
         if b_is_down:
             return
         b_is_down = True
+        if not reads_credits():
+            return
         # Both branches print. Which one fired is the single most useful
         # thing in this log when a round reads wrong: it says whether the
         # agent believed this was a new round or another look at the one
@@ -685,6 +714,8 @@ def main():
         if esc_is_down:
             return
         esc_is_down = True
+        if not reads_credits():
+            return
         # stop_capturing() reports whether a burst was actually running, so
         # an Esc pressed to open Valorant's own menu mid-round is silent
         # rather than claiming to have closed a buy menu that was not open.

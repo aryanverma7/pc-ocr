@@ -439,6 +439,32 @@ class TestHeartbeat:
         assert not agent.GAME_WATCH.wanted
 
     @patch("agent.requests.post")
+    def test_the_answer_sets_the_current_game_and_prints_only_on_a_change(self, mock_post, capsys):
+        agent.current_game = None
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"status": "ok"})
+        agent.send_heartbeat(make_config())
+        # An older backend sends no game: Valorant, announced once at startup.
+        assert agent.reads_credits()
+        assert "Game: Valorant - B key reads credits." in capsys.readouterr().out
+        agent.send_heartbeat(make_config())
+        assert capsys.readouterr().out == ""
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"game": "deadlock"})
+        agent.send_heartbeat(make_config())
+        assert not agent.reads_credits()
+        assert "Game: Deadlock - B key ignored, watching the screen for bets." in capsys.readouterr().out
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"game": "gta6"})
+        agent.send_heartbeat(make_config())
+        assert "Game: GTA 6 - B key ignored" in capsys.readouterr().out
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"game": "valorant"})
+        agent.send_heartbeat(make_config())
+        assert agent.reads_credits()
+        assert "Game: Valorant" in capsys.readouterr().out
+
+    def test_no_answer_yet_counts_as_valorant(self):
+        agent.current_game = None
+        assert agent.reads_credits()
+
+    @patch("agent.requests.post")
     def test_a_network_failure_comes_back_as_none_rather_than_raising(self, mock_post):
         import requests
         mock_post.side_effect = requests.exceptions.ConnectionError("no route to host")
@@ -569,3 +595,34 @@ class TestMainLoopFixes:
             agent.main()
         # A leaked slot per failed grab would saturate at MAX_PENDING_CAPTURES and stop grabbing.
         assert len(calls) > agent.MAX_PENDING_CAPTURES
+
+    def test_b_and_esc_do_nothing_while_the_game_is_not_valorant(self):
+        hooks = {}
+        kb = MagicMock()
+        kb.on_press_key.side_effect = lambda key, cb: hooks.setdefault(key, cb)
+        grabs = []
+        sleeps = []
+
+        def sleep(_):
+            sleeps.append(1)
+            if len(sleeps) == 1:
+                hooks["b"](None)
+                hooks["esc"](None)
+            if len(sleeps) > 50:
+                raise KeyboardInterrupt
+
+        agent.current_game = "deadlock"
+        try:
+            with patch("agent.load_config", return_value=make_config()), \
+                 patch("agent.is_calibrated", return_value=True), \
+                 patch("agent.keyboard", kb), \
+                 patch("agent.heartbeat_loop"), \
+                 patch("agent.watch_loop"), \
+                 patch("agent.reset_history") as reset, \
+                 patch("agent.try_grab", lambda region: grabs.append(1)), \
+                 patch("agent.time.sleep", sleep):
+                agent.main()
+        finally:
+            agent.current_game = None
+        assert grabs == []
+        reset.assert_not_called()
